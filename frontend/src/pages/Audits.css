@@ -1,0 +1,211 @@
+.audits-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.5rem;
+  margin-bottom: 2rem;
+}
+
+.audits-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 2rem;
+}
+
+.cycles-list-section h2, .cycle-detail-view h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 1.25rem;
+  color: var(--text-primary);
+}
+
+.cycles-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.cycle-card {
+  padding: 1.25rem;
+  cursor: pointer;
+  border: 1px solid var(--border-glass);
+}
+
+.cycle-card.active {
+  border-color: var(--border-glass-focus);
+  background: var(--bg-glass-hover);
+}
+
+.cycle-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.cycle-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.cycle-date-text {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.auditor-avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.auditor-name-tag {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 0.7rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.cycle-card-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Detail panel view */
+.detail-panel {
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.detail-header-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.detail-header-block h2 {
+  margin-bottom: 0;
+}
+
+.audit-checklist-section h3, .audit-discrepancies-section h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+  color: var(--accent-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.checklist-table-wrapper {
+  overflow-x: auto;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  background: rgba(13, 20, 38, 0.2);
+}
+
+.checklist-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.checklist-table th, .checklist-table td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.checklist-table th {
+  background: rgba(255, 255, 255, 0.01);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.checklist-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.check-btn {
+  padding: 0.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+}
+
+.check-btn.success { border-color: rgba(16, 185, 129, 0.2); color: var(--color-success); }
+.check-btn.success:hover { background: var(--color-success-bg); border-color: var(--color-success); }
+.check-btn.warning { border-color: rgba(245, 158, 11, 0.2); color: var(--color-warning); }
+.check-btn.warning:hover { background: var(--color-warning-bg); border-color: var(--color-warning); }
+.check-btn.danger { border-color: rgba(239, 68, 68, 0.2); color: var(--color-danger); }
+.check-btn.danger:hover { background: var(--color-danger-bg); border-color: var(--color-danger); }
+
+/* Discrepancies */
+.discrepancy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.discrepancy-item {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.discrepancy-icon {
+  color: var(--color-danger);
+}
+
+.discrepancy-status-text {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.discrepancy-time {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.no-discrepancies {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.empty-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  height: 350px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 2rem;
+}
+
+.auditor-multi-select {
+  height: 120px;
+}
+
+@media (max-width: 850px) {
+  .audits-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,665 @@
+// schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ========== ENUMS ==========
+enum RoleName {
+  ADMIN
+  ASSET_MANAGER
+  DEPARTMENT_HEAD
+  EMPLOYEE
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ALLOCATED
+  RESERVED
+  UNDER_MAINTENANCE
+  LOST
+  RETIRED
+  DISPOSED
+}
+
+enum AllocationStatus {
+  ACTIVE
+  RETURNED
+  TRANSFERRED
+}
+
+enum TransferStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+enum ReturnCondition {
+  GOOD
+  DAMAGED
+  LOST
+}
+
+enum MaintenanceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  CANCELLED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum AuditCycleStatus {
+  DRAFT
+  IN_PROGRESS
+  CLOSED
+}
+
+enum VerificationResult {
+  VERIFIED
+  MISSING
+  DAMAGED
+  NOT_CHECKED
+}
+
+enum NotificationType {
+  ASSET_ASSIGNED
+  TRANSFER_APPROVED
+  TRANSFER_REJECTED
+  MAINTENANCE_APPROVED
+  MAINTENANCE_COMPLETED
+  BOOKING_REMINDER
+  BOOKING_CANCELLED
+  AUDIT_ASSIGNED
+  AUDIT_COMPLETED
+  AUDIT_DISCREPANCY
+  OVERDUE_RETURN
+}
+
+enum DepartmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// ========== IDENTITY & ACCESS ==========
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String
+  isActive          Boolean   @default(true)
+  roleId            String
+  role              Role      @relation(fields: [roleId], references: [id])
+  employee          Employee?
+  refreshTokens     RefreshToken[]
+  activityLogs      ActivityLog[]
+  notifications     Notification[]
+  notificationPrefs NotificationPreference[]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  @@index([roleId])
+}
+
+model Role {
+  id              String           @id @default(uuid())
+  name            RoleName         @unique
+  description     String?
+  users           User[]
+  rolePermissions RolePermission[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+}
+
+model Permission {
+  id              String           @id @default(uuid())
+  code            String           @unique // e.g. "ASSET_CREATE", "TRANSFER_APPROVE"
+  module          String           // e.g. "ASSET", "TRANSFER"
+  action          String           // e.g. "CREATE", "APPROVE"
+  rolePermissions RolePermission[]
+
+  @@index([module])
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  userId     String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ========== ORGANIZATION ==========
+model Department {
+  id           String              @id @default(uuid())
+  name         String              @unique
+  headId       String?
+  head         Employee?           @relation("DeptHead", fields: [headId], references: [id])
+  status       DepartmentStatus    @default(ACTIVE)
+  parents      DepartmentHierarchy[] @relation("ChildDept")
+  children     DepartmentHierarchy[] @relation("ParentDept")
+  employees    Employee[]
+  assets       Asset[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  deletedAt    DateTime?
+
+  @@index([headId])
+}
+
+// self-referencing M:N closure table so a department can (rarely) roll up to more
+// than one parent grouping while keeping a single primary parentId for simple trees
+model DepartmentHierarchy {
+  id             String     @id @default(uuid())
+  parentDeptId   String
+  childDeptId    String
+  parentDept     Department @relation("ParentDept", fields: [parentDeptId], references: [id], onDelete: Cascade)
+  childDept      Department @relation("ChildDept", fields: [childDeptId], references: [id], onDelete: Cascade)
+
+  @@unique([parentDeptId, childDeptId])
+  @@index([parentDeptId])
+  @@index([childDeptId])
+}
+
+model Employee {
+  id             String     @id @default(uuid())
+  employeeCode   String     @unique
+  userId         String     @unique
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName       String
+  departmentId   String?
+  department     Department? @relation(fields: [departmentId], references: [id])
+  designation    String?
+  phone          String?
+  headOfDept     Department[] @relation("DeptHead")
+  profile        EmployeeProfile?
+  allocations    AssetAllocation[]
+  transfersFrom  TransferRequest[]  @relation("TransferFromEmployee")
+  transfersTo    TransferRequest[]  @relation("TransferToEmployee")
+  bookings       Booking[]
+  auditAssignments AuditAssignment[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  @@index([departmentId])
+}
+
+model EmployeeProfile {
+  id           String   @id @default(uuid())
+  employeeId   String   @unique
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  address      String?
+  emergencyContact String?
+  joinDate     DateTime?
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ========== ASSET CATALOG ==========
+model AssetCategory {
+  id            String               @id @default(uuid())
+  name          String               @unique
+  description   String?
+  customFields  CategoryCustomField[]
+  assets        Asset[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  deletedAt     DateTime?
+}
+
+model CategoryCustomField {
+  id           String        @id @default(uuid())
+  categoryId   String
+  category     AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  fieldName    String
+  fieldType    String        // TEXT | NUMBER | DATE | BOOLEAN | SELECT
+  options      Json?         // for SELECT
+  isRequired   Boolean       @default(false)
+
+  @@unique([categoryId, fieldName])
+  @@index([categoryId])
+}
+
+model Location {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  address   String?
+  assets    Asset[]
+  resources Resource[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+}
+
+model Asset {
+  id              String        @id @default(uuid())
+  tag             String        @unique // e.g. AF-0114
+  name            String
+  categoryId      String
+  category        AssetCategory @relation(fields: [categoryId], references: [id])
+  departmentId    String?
+  department      Department?   @relation(fields: [departmentId], references: [id])
+  locationId      String?
+  location        Location?     @relation(fields: [locationId], references: [id])
+  status          AssetStatus   @default(AVAILABLE)
+  serialNumber    String?       @unique
+  purchaseDate    DateTime?
+  purchaseCost    Decimal?      @db.Decimal(12, 2)
+  warrantyExpiry  DateTime?
+  customFieldValues Json?       // keyed by CategoryCustomField.id
+  photos          AssetPhoto[]
+  documents       AssetDocument[]
+  qrCode          AssetQRCode?
+  allocations     AssetAllocation[]
+  transferRequests TransferRequest[]
+  returns         Return[]
+  maintenanceRequests MaintenanceRequest[]
+  auditResults    AuditResult[]
+  discrepancyReports DiscrepancyReport[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
+
+  @@index([categoryId])
+  @@index([departmentId])
+  @@index([locationId])
+  @@index([status])
+  @@index([status, departmentId])
+}
+
+model AssetPhoto {
+  id        String   @id @default(uuid())
+  assetId   String
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  url       String
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([assetId])
+}
+
+model AssetDocument {
+  id         String   @id @default(uuid())
+  assetId    String
+  asset      Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  fileName   String
+  url        String
+  docType    String?  // INVOICE | WARRANTY | MANUAL | OTHER
+  uploadedAt DateTime @default(now())
+
+  @@index([assetId])
+}
+
+model AssetQRCode {
+  id        String   @id @default(uuid())
+  assetId   String   @unique
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  payload   String   // encoded value (asset id/tag) used to generate the code
+  imageUrl  String
+  createdAt DateTime @default(now())
+}
+
+// ========== ALLOCATION & TRANSFER ==========
+model AssetAllocation {
+  id           String            @id @default(uuid())
+  assetId      String
+  asset        Asset             @relation(fields: [assetId], references: [id])
+  employeeId   String
+  employee     Employee          @relation(fields: [employeeId], references: [id])
+  allocatedAt  DateTime          @default(now())
+  expectedReturnAt DateTime?
+  returnedAt   DateTime?
+  status       AllocationStatus  @default(ACTIVE)
+  history      AllocationHistory[]
+  returns      Return[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([assetId])
+  @@index([employeeId])
+  @@index([assetId, status])
+}
+
+// append-only ledger — never updated, only inserted
+model AllocationHistory {
+  id            String          @id @default(uuid())
+  allocationId  String
+  allocation    AssetAllocation @relation(fields: [allocationId], references: [id])
+  action        String          // ALLOCATED | RETURNED | TRANSFERRED
+  actorUserId   String
+  note          String?
+  createdAt     DateTime        @default(now())
+
+  @@index([allocationId])
+}
+
+model TransferRequest {
+  id             String           @id @default(uuid())
+  assetId        String
+  asset          Asset            @relation(fields: [assetId], references: [id])
+  fromEmployeeId String
+  fromEmployee   Employee         @relation("TransferFromEmployee", fields: [fromEmployeeId], references: [id])
+  toEmployeeId   String
+  toEmployee     Employee         @relation("TransferToEmployee", fields: [toEmployeeId], references: [id])
+  reason         String
+  status         TransferStatus   @default(PENDING)
+  approvals      TransferApproval[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([assetId])
+  @@index([status])
+  @@index([fromEmployeeId])
+  @@index([toEmployeeId])
+}
+
+model TransferApproval {
+  id                String            @id @default(uuid())
+  transferRequestId String
+  transferRequest   TransferRequest   @relation(fields: [transferRequestId], references: [id], onDelete: Cascade)
+  approverUserId    String
+  decision          ApprovalDecision
+  comment           String?
+  decidedAt         DateTime          @default(now())
+
+  @@index([transferRequestId])
+}
+
+model Return {
+  id             String            @id @default(uuid())
+  assetId        String
+  asset          Asset             @relation(fields: [assetId], references: [id])
+  allocationId   String
+  allocation     AssetAllocation   @relation(fields: [allocationId], references: [id])
+  returnedById   String            // Employee id
+  condition      ReturnCondition
+  notes          String?
+  inspection     ReturnInspection?
+  createdAt      DateTime          @default(now())
+
+  @@index([assetId])
+  @@index([allocationId])
+}
+
+model ReturnInspection {
+  id           String   @id @default(uuid())
+  returnId     String   @unique
+  return       Return   @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  inspectedById String
+  passed       Boolean
+  remarks      String?
+  createdAt    DateTime @default(now())
+}
+
+// ========== MAINTENANCE ==========
+model Technician {
+  id          String   @id @default(uuid())
+  fullName    String
+  specialty   String?
+  phone       String?
+  isActive    Boolean  @default(true)
+  assignments MaintenanceAssignment[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MaintenanceRequest {
+  id              String                @id @default(uuid())
+  assetId         String
+  asset           Asset                 @relation(fields: [assetId], references: [id])
+  raisedByUserId  String
+  issueSummary    String
+  description     String?
+  status          MaintenanceStatus     @default(PENDING)
+  priority        String                @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  approvals       MaintenanceApproval[]
+  assignments     MaintenanceAssignment[]
+  history         MaintenanceHistory[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([assetId])
+  @@index([status])
+}
+
+model MaintenanceApproval {
+  id                   String             @id @default(uuid())
+  maintenanceRequestId String
+  maintenanceRequest   MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id], onDelete: Cascade)
+  approverUserId       String
+  decision             ApprovalDecision
+  comment              String?
+  decidedAt            DateTime           @default(now())
+
+  @@index([maintenanceRequestId])
+}
+
+model MaintenanceAssignment {
+  id                   String             @id @default(uuid())
+  maintenanceRequestId String
+  maintenanceRequest   MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id], onDelete: Cascade)
+  technicianId         String
+  technician           Technician         @relation(fields: [technicianId], references: [id])
+  assignedAt           DateTime           @default(now())
+  completedAt          DateTime?
+  partsOrdered         Boolean            @default(false)
+
+  @@index([maintenanceRequestId])
+  @@index([technicianId])
+}
+
+// append-only kanban-move ledger
+model MaintenanceHistory {
+  id                   String             @id @default(uuid())
+  maintenanceRequestId String
+  maintenanceRequest   MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id])
+  fromStatus           MaintenanceStatus?
+  toStatus             MaintenanceStatus
+  actorUserId          String
+  note                 String?
+  createdAt            DateTime           @default(now())
+
+  @@index([maintenanceRequestId])
+}
+
+// ========== RESOURCE BOOKING ==========
+model Resource {
+  id          String     @id @default(uuid())
+  name        String     // e.g. "Conference room B2"
+  type        String     // ROOM | VEHICLE | EQUIPMENT
+  locationId  String?
+  location    Location?  @relation(fields: [locationId], references: [id])
+  capacity    Int?
+  isActive    Boolean    @default(true)
+  bookings    Booking[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+
+  @@index([locationId])
+}
+
+model Booking {
+  id          String        @id @default(uuid())
+  resourceId  String
+  resource    Resource      @relation(fields: [resourceId], references: [id])
+  employeeId  String
+  employee    Employee      @relation(fields: [employeeId], references: [id])
+  startTime   DateTime
+  endTime     DateTime
+  status      BookingStatus @default(CONFIRMED)
+  purpose     String?
+  history     BookingHistory[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([resourceId])
+  @@index([resourceId, startTime, endTime])
+  @@index([employeeId])
+}
+
+model BookingHistory {
+  id          String   @id @default(uuid())
+  bookingId   String
+  booking     Booking  @relation(fields: [bookingId], references: [id])
+  action      String   // CREATED | CANCELLED | COMPLETED
+  actorUserId String
+  createdAt   DateTime @default(now())
+
+  @@index([bookingId])
+}
+
+// ========== AUDIT ==========
+model AuditCycle {
+  id           String            @id @default(uuid())
+  name         String            // "Q3 audit: Engineering dept"
+  departmentId String?
+  startDate    DateTime
+  endDate      DateTime
+  status       AuditCycleStatus  @default(DRAFT)
+  assignments  AuditAssignment[]
+  results      AuditResult[]
+  discrepancies DiscrepancyReport[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([departmentId])
+  @@index([status])
+}
+
+model AuditAssignment {
+  id           String     @id @default(uuid())
+  auditCycleId String
+  auditCycle   AuditCycle @relation(fields: [auditCycleId], references: [id], onDelete: Cascade)
+  employeeId   String     // auditor
+  employee     Employee   @relation(fields: [employeeId], references: [id])
+
+  @@unique([auditCycleId, employeeId])
+  @@index([auditCycleId])
+}
+
+model AuditResult {
+  id                 String             @id @default(uuid())
+  auditCycleId       String
+  auditCycle         AuditCycle         @relation(fields: [auditCycleId], references: [id], onDelete: Cascade)
+  assetId            String
+  asset              Asset              @relation(fields: [assetId], references: [id])
+  expectedLocationId String?
+  verification       VerificationResult @default(NOT_CHECKED)
+  checkedByUserId    String?
+  checkedAt          DateTime?
+  createdAt          DateTime           @default(now())
+
+  @@unique([auditCycleId, assetId])
+  @@index([auditCycleId])
+  @@index([assetId])
+}
+
+model DiscrepancyReport {
+  id           String     @id @default(uuid())
+  auditCycleId String
+  auditCycle   AuditCycle @relation(fields: [auditCycleId], references: [id], onDelete: Cascade)
+  assetId      String
+  asset        Asset      @relation(fields: [assetId], references: [id])
+  issue        String     // auto-generated: "MISSING" / "DAMAGED"
+  resolved     Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  @@index([auditCycleId])
+}
+
+// ========== NOTIFICATIONS & ACTIVITY ==========
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id])
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  entityType String?
+  entityId   String?
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@index([userId, isRead])
+}
+
+model NotificationPreference {
+  id      String   @id @default(uuid())
+  userId  String
+  user    User     @relation(fields: [userId], references: [id])
+  type    NotificationType
+  channel String   // IN_APP | EMAIL
+  enabled Boolean  @default(true)
+
+  @@unique([userId, type, channel])
+}
+
+model ActivityLog {
+  id            String   @id @default(uuid())
+  actorUserId   String
+  actor         User     @relation(fields: [actorUserId], references: [id])
+  role          RoleName
+  action        String   // CREATE | UPDATE | DELETE | APPROVE | REJECT | ...
+  entity        String   // "Asset", "TransferRequest", ...
+  entityId      String
+  previousValue Json?
+  newValue      Json?
+  ipAddress     String?
+  createdAt     DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorUserId])
+  @@index([createdAt])
+}
+
+// ========== DASHBOARD & SYSTEM ==========
+model DashboardMetric {
+  id          String   @id @default(uuid())
+  metricKey   String   @unique
+  metricValue Json
+  computedAt  DateTime @default(now())
+}
+
+model SystemSetting {
+  id    String @id @default(uuid())
+  key   String @unique
+  value Json
+  updatedAt DateTime @updatedAt
+}
