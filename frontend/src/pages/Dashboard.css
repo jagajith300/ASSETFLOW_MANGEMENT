@@ -178,6 +178,12 @@
   color: var(--text-muted);
 }
 
+@media (max-width: 900px) {
+  .dashboard-double-row {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 @media (max-width: 600px) {
   .charts-grid {
     grid-template-columns: 1fr;

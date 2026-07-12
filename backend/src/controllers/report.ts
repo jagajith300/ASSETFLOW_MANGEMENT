@@ -32,7 +32,10 @@ export const getDashboardStats = async (req: Request, res: Response, next: NextF
       lostAssets,
       pendingMaintenance,
       activeBookings,
-      pendingTransfers
+      pendingTransfers,
+      overdueReturnsCount,
+      resourcesAvailableCount,
+      upcomingAuditsCount
     ] = await Promise.all([
       prisma.asset.count({ where: { deletedAt: null } }),
       prisma.asset.count({ where: { status: AssetStatus.AVAILABLE, deletedAt: null } }),
@@ -41,7 +44,16 @@ export const getDashboardStats = async (req: Request, res: Response, next: NextF
       prisma.asset.count({ where: { status: AssetStatus.LOST, deletedAt: null } }),
       prisma.maintenanceRequest.count({ where: { status: MaintenanceStatus.PENDING } }),
       prisma.booking.count({ where: { status: BookingStatus.CONFIRMED, endTime: { gt: new Date() } } }),
-      prisma.transferRequest.count({ where: { status: 'PENDING' } })
+      prisma.transferRequest.count({ where: { status: 'PENDING' } }),
+      prisma.assetAllocation.count({
+        where: {
+          expectedReturnAt: { lt: new Date() },
+          returnedAt: null,
+          status: 'ACTIVE'
+        }
+      }),
+      prisma.resource.count({ where: { isActive: true } }),
+      prisma.auditCycle.count({ where: { status: { not: 'CLOSED' } } })
     ]);
 
     const stats = {
@@ -52,7 +64,10 @@ export const getDashboardStats = async (req: Request, res: Response, next: NextF
       lostAssets,
       pendingMaintenance,
       activeBookings,
-      pendingTransfers
+      pendingTransfers,
+      overdueReturnsCount,
+      resourcesAvailableCount,
+      upcomingAuditsCount
     };
 
     // Cache stats in DashboardMetric table for redundancy
@@ -126,6 +141,24 @@ export const getActivityLogs = async (req: Request, res: Response, next: NextFun
       },
       orderBy: { createdAt: 'desc' },
       take: 50
+    });
+    sendResponse(res, 200, logs);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getMyActivityLogs = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const logs = await prisma.activityLog.findMany({
+      where: { actorUserId: req.user!.id },
+      include: {
+        actor: {
+          select: { email: true, employee: { select: { fullName: true } } }
+        }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20
     });
     sendResponse(res, 200, logs);
   } catch (err) {

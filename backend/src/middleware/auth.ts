@@ -5,7 +5,13 @@ import { UnauthorizedError } from '../constants/errors';
 import { UserPayload } from '../interfaces';
 
 export const authenticate = (req: Request, res: Response, next: NextFunction): void => {
-  const authHeader = req.headers.authorization;
+  let authHeader = req.headers.authorization;
+
+  // Fallback to query parameter for token extraction (e.g. CSV exports via window.open)
+  if (!authHeader && req.query.Authorization && typeof req.query.Authorization === 'string') {
+    authHeader = req.query.Authorization;
+  }
+
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(new UnauthorizedError('Missing or malformed Authorization header'));
   }

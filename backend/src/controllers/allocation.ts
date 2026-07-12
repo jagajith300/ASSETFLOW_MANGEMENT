@@ -359,3 +359,21 @@ export const handleTransferDecision = async (req: Request, res: Response, next: 
     next(err);
   }
 };
+
+export const listTransfers = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const transfers = await prisma.transferRequest.findMany({
+      where: { status: 'PENDING' },
+      include: {
+        asset: true,
+        fromEmployee: true,
+        toEmployee: true
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    sendResponse(res, 200, transfers);
+  } catch (err) {
+    next(err);
+  }
+};
+

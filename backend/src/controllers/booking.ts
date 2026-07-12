@@ -116,6 +116,15 @@ export const createBooking = async (req: Request, res: Response, next: NextFunct
   try {
     const validated = bookingCreateSchema.parse(req.body);
 
+    const employeeId = req.user?.employeeId || (await prisma.employee.findUnique({
+      where: { userId: req.user!.id },
+      select: { id: true }
+    }))?.id;
+
+    if (!employeeId) {
+      return next(new BadRequestError('An employee record is required to create a booking.'));
+    }
+
     // 1. Fetch resource and verify it is active
     const resource = await prisma.resource.findUnique({
       where: { id: validated.resourceId }
@@ -156,16 +165,42 @@ export const createBooking = async (req: Request, res: Response, next: NextFunct
       return next(new ConflictError('This resource is already booked for the selected time slot.'));
     }
 
+    const blackout = await prisma.resourceBlackout.findFirst({
+      where: {
+        resourceId: validated.resourceId,
+        startTime: { lt: end },
+        endTime: { gt: start }
+      }
+    });
+    if (blackout) {
+      return next(new ConflictError(`This slot is blocked due to blackout: ${blackout.reason || 'No reason'}`));
+    }
+
+    const maintenance = await prisma.resourceMaintenanceWindow.findFirst({
+      where: {
+        resourceId: validated.resourceId,
+        startTime: { lt: end },
+        endTime: { gt: start }
+      }
+    });
+    if (maintenance) {
+      return next(new ConflictError(`This slot is blocked due to scheduled maintenance: ${maintenance.notes || 'No notes'}`));
+    }
+
     // 4. Create booking
     const booking = await prisma.$transaction(async (tx) => {
       const b = await tx.booking.create({
         data: {
-          resourceId: validated.resourceId,
-          employeeId: req.user!.employeeId!,
+          resource: {
+            connect: { id: validated.resourceId }
+          },
+          employee: {
+            connect: { id: employeeId }
+          },
           startTime: start,
           endTime: end,
           purpose: validated.purpose,
-          status: BookingStatus.CONFIRMED
+          status: resource.requiresApproval ? BookingStatus.PENDING_APPROVAL : BookingStatus.CONFIRMED
         }
       });
 
@@ -179,6 +214,26 @@ export const createBooking = async (req: Request, res: Response, next: NextFunct
       });
 
       return b;
+    });
+
+    // Write activity log & notification
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'CREATE',
+        entity: 'Booking',
+        entityId: booking.id
+      }
+    });
+
+    await prisma.notification.create({
+      data: {
+        userId: req.user!.id,
+        type: NotificationType.BOOKING_REMINDER,
+        title: booking.status === BookingStatus.CONFIRMED ? 'Booking Confirmed' : 'Booking Pending Approval',
+        message: `Your reservation for resource ${resource.name} is ${booking.status.replace('_', ' ').toLowerCase()}.`
+      }
     });
 
     sendResponse(res, 201, booking);
@@ -282,6 +337,16 @@ export const cancelBooking = async (req: Request, res: Response, next: NextFunct
       }
 
       return cb;
+    });
+
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'CANCEL',
+        entity: 'Booking',
+        entityId: id
+      }
     });
 
     sendResponse(res, 200, cancelled);

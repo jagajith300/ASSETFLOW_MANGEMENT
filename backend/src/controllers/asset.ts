@@ -103,7 +103,8 @@ export const createAsset = async (req: Request, res: Response, next: NextFunctio
           purchaseDate: validated.purchaseDate ? new Date(validated.purchaseDate) : null,
           purchaseCost: validated.purchaseCost,
           warrantyExpiry: validated.warrantyExpiry ? new Date(validated.warrantyExpiry) : null,
-          customFieldValues: validated.customFieldValues
+          customFieldValues: validated.customFieldValues,
+          vendorId: validated.vendorId
         }
       });
 
@@ -123,6 +124,16 @@ export const createAsset = async (req: Request, res: Response, next: NextFunctio
     const fullAsset = await prisma.asset.findUnique({
       where: { id: asset.id },
       include: { qrCode: true, category: true }
+    });
+
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'CREATE',
+        entity: 'Asset',
+        entityId: asset.id
+      }
     });
 
     sendResponse(res, 201, fullAsset);
@@ -189,13 +200,27 @@ export const getAssetById = async (req: Request, res: Response, next: NextFuncti
       include: {
         category: true,
         department: true,
-        location: true,
+        location: {
+          include: { building: true, floor: true }
+        },
         qrCode: true,
         photos: true,
         documents: true,
+        vendor: true,
         allocations: {
-          where: { status: 'ACTIVE' },
-          include: { employee: true }
+          include: { employee: true },
+          orderBy: { allocatedAt: 'desc' }
+        },
+        transferRequests: {
+          include: { fromEmployee: true, toEmployee: true },
+          orderBy: { createdAt: 'desc' }
+        },
+        maintenanceRequests: {
+          orderBy: { createdAt: 'desc' }
+        },
+        auditResults: {
+          include: { auditCycle: true },
+          orderBy: { checkedAt: 'desc' }
         }
       }
     });
@@ -239,9 +264,20 @@ export const updateAsset = async (req: Request, res: Response, next: NextFunctio
         purchaseDate: validated.purchaseDate ? new Date(validated.purchaseDate) : undefined,
         purchaseCost: validated.purchaseCost,
         warrantyExpiry: validated.warrantyExpiry ? new Date(validated.warrantyExpiry) : undefined,
-        customFieldValues: validated.customFieldValues
+        customFieldValues: validated.customFieldValues,
+        vendorId: validated.vendorId
       },
       include: { category: true, location: true, department: true }
+    });
+
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'UPDATE',
+        entity: 'Asset',
+        entityId: id
+      }
     });
 
     sendResponse(res, 200, updated);
@@ -281,6 +317,16 @@ export const deleteAsset = async (req: Request, res: Response, next: NextFunctio
       data: {
         status: AssetStatus.RETIRED,
         deletedAt: new Date()
+      }
+    });
+
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'DELETE',
+        entity: 'Asset',
+        entityId: id
       }
     });
 

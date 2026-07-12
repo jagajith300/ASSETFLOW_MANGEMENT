@@ -11,7 +11,8 @@ export const assetCreateSchema = z.object({
   purchaseDate: z.string().datetime({ offset: true }).or(z.string().date()).optional().nullable(),
   purchaseCost: z.number().nonnegative().optional().nullable(),
   warrantyExpiry: z.string().datetime({ offset: true }).or(z.string().date()).optional().nullable(),
-  customFieldValues: z.record(z.any()).optional().default({})
+  customFieldValues: z.record(z.any()).optional().default({}),
+  vendorId: z.string().uuid().optional().nullable()
 });
 
 export const assetUpdateSchema = z.object({
@@ -23,5 +24,6 @@ export const assetUpdateSchema = z.object({
   purchaseDate: z.string().datetime({ offset: true }).or(z.string().date()).optional().nullable(),
   purchaseCost: z.number().nonnegative().optional().nullable(),
   warrantyExpiry: z.string().datetime({ offset: true }).or(z.string().date()).optional().nullable(),
-  customFieldValues: z.record(z.any()).optional()
+  customFieldValues: z.record(z.any()).optional(),
+  vendorId: z.string().uuid().optional().nullable()
 });

@@ -11,8 +11,12 @@ export const resourceUpdateSchema = resourceCreateSchema.partial();
 
 export const bookingCreateSchema = z.object({
   resourceId: z.string().uuid('Invalid resource ID'),
-  startTime: z.string().datetime({ offset: true, message: 'Start time must be a valid ISO datetime string' }),
-  endTime: z.string().datetime({ offset: true, message: 'End time must be a valid ISO datetime string' }),
+  startTime: z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: 'Start time must be a valid datetime string'
+  }),
+  endTime: z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: 'End time must be a valid datetime string'
+  }),
   purpose: z.string().min(3, 'Purpose must be at least 3 characters long')
 }).refine(data => new Date(data.startTime) < new Date(data.endTime), {
   message: 'End time must be after start time',

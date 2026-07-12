@@ -10,6 +10,9 @@ import Maintenance from './pages/Maintenance';
 import Audits from './pages/Audits';
 import Org from './pages/Org';
 import Reports from './pages/Reports';
+import Unauthorized from './pages/Unauthorized';
+import NotFound from './pages/NotFound';
+import Profile from './pages/Profile';
 
 const PrivateRoute: React.FC<{ children: React.ReactNode; permission?: string }> = ({ children, permission }) => {
   const { user, loading, hasPermission } = useAuth();
@@ -28,7 +31,12 @@ const PrivateRoute: React.FC<{ children: React.ReactNode; permission?: string }>
   }
 
   if (permission && !hasPermission(permission)) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <div className="app-container animate-fade-in">
+        <Sidebar />
+        <Unauthorized />
+      </div>
+    );
   }
 
   return (
@@ -109,7 +117,17 @@ const App: React.FC = () => {
             } 
           />
           
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route 
+            path="/profile" 
+            element={
+              <PrivateRoute>
+                <Profile />
+              </PrivateRoute>
+            } 
+          />
+          
+          <Route path="/unauthorized" element={<Unauthorized />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Router>
     </AuthProvider>

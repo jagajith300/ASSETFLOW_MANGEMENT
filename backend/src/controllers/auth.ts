@@ -148,6 +148,12 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
     // 3. Generate token pair
     const tokens = await generateTokenPair(user);
     
+    // Update lastLoginAt
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() }
+    });
+
     // Log login activity
     await prisma.activityLog.create({
       data: {

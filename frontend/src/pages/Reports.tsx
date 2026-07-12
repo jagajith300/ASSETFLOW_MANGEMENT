@@ -8,7 +8,8 @@ import {
   Calendar,
   Layers,
   Clock,
-  Briefcase
+  Briefcase,
+  Printer
 } from 'lucide-react';
 import './Reports.css';
 
@@ -46,6 +47,10 @@ const Reports: React.FC = () => {
     window.open(`http://localhost:4000/api/reports/export/audit-results/${cycleId}?Authorization=Bearer ${token}`);
   };
 
+  const handlePrintPDF = () => {
+    window.print();
+  };
+
   return (
     <div className="main-content">
       <Header title="Reports & Exporters" />
@@ -62,6 +67,20 @@ const Reports: React.FC = () => {
           </div>
           <button className="btn btn-primary" onClick={handleExportAssets}>
             <Download size={16} /> Download CSV
+          </button>
+        </div>
+
+        {/* PDF / Printer Reports */}
+        <div className="glass-panel report-box-card animate-fade-in">
+          <div className="report-card-heading">
+            <Printer size={24} className="report-icon" />
+            <div>
+              <h3>System PDF Report</h3>
+              <p className="subtext">Generates a formatted PDF containing the current page view suitable for physical prints or documentation.</p>
+            </div>
+          </div>
+          <button className="btn btn-primary" onClick={handlePrintPDF}>
+            <Printer size={16} /> Print / Export PDF
           </button>
         </div>
 

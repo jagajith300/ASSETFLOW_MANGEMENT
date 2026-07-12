@@ -10,11 +10,14 @@ import {
   Play,
   Check,
   AlertOctagon,
+  AlertCircle,
   Wrench,
   X,
   User,
   Building
 } from 'lucide-react';
+import { Table } from '../components/Table';
+import type { Column } from '../components/Table';
 import './Audits.css';
 
 interface Auditor {
@@ -70,6 +73,72 @@ const Audits: React.FC = () => {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const auditColumns: Column<AuditResult>[] = [
+    {
+      header: 'Asset Tag',
+      accessor: (r) => <strong>{r.asset.tag}</strong>,
+      sortable: true,
+      sortKey: 'asset.tag'
+    },
+    {
+      header: 'Name',
+      accessor: (r) => r.asset.name,
+      sortable: true,
+      sortKey: 'asset.name'
+    },
+    {
+      header: 'Category',
+      accessor: (r) => r.asset.category.name,
+      sortable: true,
+      sortKey: 'asset.category.name'
+    },
+    {
+      header: 'Verification Status',
+      accessor: (r) => (
+        <span className={`badge badge-${
+          r.verification === 'VERIFIED' ? 'success' :
+          r.verification === 'MISSING' ? 'warning' :
+          r.verification === 'DAMAGED' ? 'danger' : 'info'
+        }`}>
+          {r.verification.replace('_', ' ')}
+        </span>
+      ),
+      sortable: true,
+      sortKey: 'verification'
+    },
+    ...(selectedCycle?.status === 'IN_PROGRESS' ? [{
+      header: 'Action Checklist',
+      accessor: (r: AuditResult) => (
+        <div className="checklist-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm check-btn success"
+            onClick={() => handleLogResult(r.assetId, 'VERIFIED')}
+            title="Verified Present"
+          >
+            <Check size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm check-btn warning"
+            onClick={() => handleLogResult(r.assetId, 'MISSING')}
+            title="Flag Missing"
+          >
+            <AlertOctagon size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm check-btn danger"
+            onClick={() => handleLogResult(r.assetId, 'DAMAGED')}
+            title="Flag Damaged"
+          >
+            <Wrench size={14} />
+          </button>
+        </div>
+      )
+    }] : [])
+  ];
 
   const fetchData = async () => {
     try {
@@ -230,64 +299,13 @@ const Audits: React.FC = () => {
               {/* Checklist Section */}
               <div className="audit-checklist-section">
                 <h3>Assets Audit Checklist</h3>
-                <div className="checklist-table-wrapper">
-                  <table className="checklist-table">
-                    <thead>
-                      <tr>
-                        <th>Asset Tag</th>
-                        <th>Name</th>
-                        <th>Category</th>
-                        <th>Verification Status</th>
-                        {selectedCycle.status === 'IN_PROGRESS' && <th>Action Checklist</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {results.map(r => (
-                        <tr key={r.assetId}>
-                          <td><strong>{r.asset.tag}</strong></td>
-                          <td>{r.asset.name}</td>
-                          <td>{r.asset.category.name}</td>
-                          <td>
-                            <span className={`badge badge-${
-                              r.verification === 'VERIFIED' ? 'success' :
-                              r.verification === 'MISSING' ? 'warning' :
-                              r.verification === 'DAMAGED' ? 'danger' : 'info'
-                            }`}>
-                              {r.verification.replace('_', ' ')}
-                            </span>
-                          </td>
-                          {selectedCycle.status === 'IN_PROGRESS' && (
-                            <td>
-                              <div className="checklist-actions">
-                                <button
-                                  className="btn btn-secondary btn-sm check-btn success"
-                                  onClick={() => handleLogResult(r.assetId, 'VERIFIED')}
-                                  title="Verified Present"
-                                >
-                                  <Check size={14} />
-                                </button>
-                                <button
-                                  className="btn btn-secondary btn-sm check-btn warning"
-                                  onClick={() => handleLogResult(r.assetId, 'MISSING')}
-                                  title="Flag Missing"
-                                >
-                                  <AlertOctagon size={14} />
-                                </button>
-                                <button
-                                  className="btn btn-secondary btn-sm check-btn danger"
-                                  onClick={() => handleLogResult(r.assetId, 'DAMAGED')}
-                                  title="Flag Damaged"
-                                >
-                                  <Wrench size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Table
+                  data={results}
+                  columns={auditColumns}
+                  pageSize={10}
+                  rowKey={(r) => r.assetId}
+                  emptyMessage="No assets to verify in this audit scope."
+                />
               </div>
 
               {/* Discrepancies Section */}

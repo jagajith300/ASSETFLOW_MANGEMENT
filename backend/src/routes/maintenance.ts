@@ -7,7 +7,9 @@ import {
   getMaintenanceRequestById,
   handleMaintenanceApproval,
   assignTechnician,
-  updateMaintenanceStatus
+  updateMaintenanceStatus,
+  addMaintenanceComment,
+  addMaintenanceAttachment
 } from '../controllers/maintenance';
 import { authenticate } from '../middleware/auth';
 import { authorize } from '../middleware/rbac';
@@ -28,5 +30,7 @@ router.get('/:id', authorize('MAINT_VIEW'), getMaintenanceRequestById);
 router.post('/:id/approve', authorize('MAINT_APPROVE'), handleMaintenanceApproval);
 router.post('/:id/assign', authorize('MAINT_APPROVE'), assignTechnician);
 router.put('/:id/status', authorize('MAINT_APPROVE'), updateMaintenanceStatus);
+router.post('/:id/comments', authorize('MAINT_VIEW'), addMaintenanceComment);
+router.post('/:id/attachments', authorize('MAINT_VIEW'), addMaintenanceAttachment);
 
 export default router;

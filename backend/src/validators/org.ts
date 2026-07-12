@@ -27,7 +27,9 @@ export const categoryUpdateSchema = categoryCreateSchema.partial();
 
 export const locationCreateSchema = z.object({
   name: z.string().min(2, 'Location name must be at least 2 characters'),
-  address: z.string().optional().nullable()
+  address: z.string().optional().nullable(),
+  buildingId: z.string().uuid().optional().nullable(),
+  floorId: z.string().uuid().optional().nullable()
 });
 
 export const locationUpdateSchema = locationCreateSchema.partial();
@@ -39,5 +41,29 @@ export const employeeUpdateSchema = z.object({
   departmentId: z.string().uuid().optional().nullable(),
   address: z.string().optional().nullable(),
   emergencyContact: z.string().optional().nullable(),
-  avatarUrl: z.string().optional().nullable()
+  avatarUrl: z.string().optional().nullable(),
+  isActive: z.boolean().optional()
+});
+
+export const buildingCreateSchema = z.object({
+  name: z.string().min(2, 'Building name must be at least 2 characters'),
+  address: z.string().optional().nullable()
+});
+export const buildingUpdateSchema = buildingCreateSchema.partial();
+
+export const floorCreateSchema = z.object({
+  name: z.string().min(1, 'Floor name is required'),
+  buildingId: z.string().uuid('Invalid building ID')
+});
+export const floorUpdateSchema = floorCreateSchema.partial();
+
+export const vendorCreateSchema = z.object({
+  name: z.string().min(2, 'Vendor name must be at least 2 characters'),
+  contactInfo: z.string().optional().nullable()
+});
+export const vendorUpdateSchema = vendorCreateSchema.partial();
+
+export const systemSettingUpdateSchema = z.object({
+  key: z.string().min(1, 'Key is required'),
+  value: z.any()
 });

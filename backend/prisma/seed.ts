@@ -6,6 +6,43 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('Seeding database...');
 
+  // Clean up transactional data so seed is idempotent and safe
+  await prisma.activityLog.deleteMany({});
+  await prisma.notification.deleteMany({});
+  await prisma.notificationPreference.deleteMany({});
+  await prisma.bookingHistory.deleteMany({});
+  await prisma.booking.deleteMany({});
+  await prisma.resourceBlackout.deleteMany({});
+  await prisma.resourceMaintenanceWindow.deleteMany({});
+  await prisma.resource.deleteMany({});
+  await prisma.maintenanceHistory.deleteMany({});
+  await prisma.maintenanceAssignment.deleteMany({});
+  await prisma.maintenanceApproval.deleteMany({});
+  await prisma.maintenanceComment.deleteMany({});
+  await prisma.maintenanceAttachment.deleteMany({});
+  await prisma.maintenanceRequest.deleteMany({});
+  await prisma.auditResult.deleteMany({});
+  await prisma.discrepancyReport.deleteMany({});
+  await prisma.auditAssignment.deleteMany({});
+  await prisma.auditCycle.deleteMany({});
+  await prisma.allocationHistory.deleteMany({});
+  await prisma.returnInspection.deleteMany({});
+  await prisma.return.deleteMany({});
+  await prisma.assetAllocation.deleteMany({});
+  await prisma.assetQRCode.deleteMany({});
+  await prisma.assetPhoto.deleteMany({});
+  await prisma.assetDocument.deleteMany({});
+  await prisma.technician.deleteMany({});
+  await prisma.employeeProfile.deleteMany({});
+  await prisma.employee.deleteMany({});
+  await prisma.department.deleteMany({});
+  await prisma.location.deleteMany({});
+  await prisma.building.deleteMany({});
+  await prisma.floor.deleteMany({});
+  await prisma.vendor.deleteMany({});
+  await prisma.dashboardMetric.deleteMany({});
+  await prisma.systemSetting.deleteMany({});
+
   // 1. Seed Roles
   const roles = [
     { name: RoleName.ADMIN, description: 'System Administrator with full access' },
@@ -205,8 +242,25 @@ async function main() {
   console.log('Seeded Departments and Linked Employees');
 
   // 7. Seed Locations
+  const mainBldg = await prisma.building.upsert({
+    where: { name: 'Main Headquarters' },
+    update: { address: '123 Enterprise Way' },
+    create: { name: 'Main Headquarters', address: '123 Enterprise Way' }
+  });
+  const floor1 = await prisma.floor.upsert({
+    where: { buildingId_name: { buildingId: mainBldg.id, name: 'Floor 1' } },
+    update: {},
+    create: { name: 'Floor 1', buildingId: mainBldg.id }
+  });
+
+  const vendor = await prisma.vendor.upsert({
+    where: { name: 'TechSupply Solutions' },
+    update: { contactInfo: 'sales@techsupply.com' },
+    create: { name: 'TechSupply Solutions', contactInfo: 'sales@techsupply.com' }
+  });
+
   const locations = [
-    { name: 'Head Office Room 101', address: 'Floor 1, HQ Tower' },
+    { name: 'Head Office Room 101', address: 'Floor 1, HQ Tower', buildingId: mainBldg.id, floorId: floor1.id },
     { name: 'Warehouse A', address: '45 Logistics Lane' },
     { name: 'Branch Office East', address: '60 Sunrise Blvd' }
   ];
@@ -215,12 +269,12 @@ async function main() {
   for (const l of locations) {
     const loc = await prisma.location.upsert({
       where: { name: l.name },
-      update: { address: l.address },
-      create: { name: l.name, address: l.address }
+      update: { address: l.address, buildingId: l.buildingId, floorId: l.floorId },
+      create: { name: l.name, address: l.address, buildingId: l.buildingId, floorId: l.floorId }
     });
     seededLocations[l.name] = loc;
   }
-  console.log('Seeded Locations');
+  console.log('Seeded Locations, Buildings, Floors, and Vendors');
 
   // 8. Seed Asset Categories with Custom Fields
   const categories = [
@@ -277,7 +331,7 @@ async function main() {
 
     const asset = await prisma.asset.upsert({
       where: { tag: a.tag },
-      update: { status: a.status, locationId, departmentId: deptId },
+      update: { status: a.status, locationId, departmentId: deptId, vendorId: vendor.id },
       create: {
         tag: a.tag,
         name: a.name,
@@ -289,6 +343,7 @@ async function main() {
         purchaseDate: new Date('2024-06-01'),
         purchaseCost: a.cost,
         warrantyExpiry: a.warrantyExp,
+        vendorId: vendor.id,
         customFieldValues: {}
       }
     });
@@ -399,7 +454,10 @@ async function main() {
       type: 'ROOM',
       locationId: seededLocations['Head Office Room 101'].id,
       capacity: 12,
-      isActive: true
+      isActive: true,
+      requiresApproval: true,
+      workingHoursStart: '08:00',
+      workingHoursEnd: '18:00'
     }
   });
   const companyVan = await prisma.resource.create({
@@ -408,10 +466,42 @@ async function main() {
       type: 'VEHICLE',
       locationId: seededLocations['Warehouse A'].id,
       capacity: 3,
-      isActive: true
+      isActive: true,
+      requiresApproval: false,
+      workingHoursStart: '09:00',
+      workingHoursEnd: '17:00'
     }
   });
-  console.log('Seeded Bookable Resources');
+  const projector = await prisma.resource.create({
+    data: {
+      name: 'Epson 4K Projector 1',
+      type: 'EQUIPMENT',
+      locationId: seededLocations['Head Office Room 101'].id,
+      capacity: 1,
+      isActive: true,
+      requiresApproval: false
+    }
+  });
+
+  // Seed blackout and maintenance window
+  await prisma.resourceBlackout.create({
+    data: {
+      resourceId: confRoom.id,
+      startTime: new Date('2026-12-25T00:00:00Z'),
+      endTime: new Date('2026-12-25T23:59:59Z'),
+      reason: 'Christmas Holiday'
+    }
+  });
+
+  await prisma.resourceMaintenanceWindow.create({
+    data: {
+      resourceId: companyVan.id,
+      startTime: new Date('2026-10-10T09:00:00Z'),
+      endTime: new Date('2026-10-10T17:00:00Z'),
+      notes: 'Scheduled Engine Tune-up'
+    }
+  });
+  console.log('Seeded Bookable Resources, Projector, Blackout, and Maintenance Windows');
 
   // 14. Seed Resource Booking
   const today = new Date();

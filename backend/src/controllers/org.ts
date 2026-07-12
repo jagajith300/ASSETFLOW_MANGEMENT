@@ -11,7 +11,14 @@ import {
   categoryUpdateSchema,
   locationCreateSchema,
   locationUpdateSchema,
-  employeeUpdateSchema
+  employeeUpdateSchema,
+  buildingCreateSchema,
+  buildingUpdateSchema,
+  floorCreateSchema,
+  floorUpdateSchema,
+  vendorCreateSchema,
+  vendorUpdateSchema,
+  systemSettingUpdateSchema
 } from '../validators/org';
 
 // ==================== DEPARTMENTS ====================
@@ -330,7 +337,8 @@ export const createLocation = async (req: Request, res: Response, next: NextFunc
 export const listLocations = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const locs = await prisma.location.findMany({
-      where: { deletedAt: null }
+      where: { deletedAt: null },
+      include: { building: true, floor: true }
     });
     sendResponse(res, 200, locs);
   } catch (err) {
@@ -418,6 +426,7 @@ export const listEmployees = async (req: Request, res: Response, next: NextFunct
           user: {
             select: {
               email: true,
+              isActive: true,
               role: {
                 select: { name: true }
               }
@@ -449,6 +458,7 @@ export const getEmployeeById = async (req: Request, res: Response, next: NextFun
         user: {
           select: {
             email: true,
+            isActive: true,
             role: {
               select: { name: true }
             }
@@ -500,6 +510,13 @@ export const updateEmployeeProfile = async (req: Request, res: Response, next: N
         }
       });
 
+      if (typeof validated.isActive === 'boolean') {
+        await tx.user.update({
+          where: { id: emp.userId },
+          data: { isActive: validated.isActive }
+        });
+      }
+
       return emp;
     });
 
@@ -546,6 +563,246 @@ export const deleteEmployee = async (req: Request, res: Response, next: NextFunc
     });
 
     sendResponse(res, 200, { message: 'Employee soft deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resetUserPassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { newPassword } = req.body;
+
+    if (!newPassword || newPassword.length < 6) {
+      return next(new BadRequestError('New password must be at least 6 characters'));
+    }
+
+    const employee = await prisma.employee.findUnique({
+      where: { id },
+      include: { user: true }
+    });
+
+    if (!employee || employee.deletedAt) {
+      return next(new NotFoundError('Employee not found'));
+    }
+
+    const bcrypt = require('bcrypt');
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await prisma.user.update({
+      where: { id: employee.userId },
+      data: { passwordHash }
+    });
+
+    if (req.user) {
+      await prisma.activityLog.create({
+        data: {
+          actorUserId: req.user.id,
+          role: req.user.roleName,
+          action: 'RESET_PASSWORD',
+          entity: 'Employee',
+          entityId: employee.id
+        }
+      });
+    }
+
+    sendResponse(res, 200, { message: 'Password reset successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ==================== BUILDINGS ====================
+export const createBuilding = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const validated = buildingCreateSchema.parse(req.body);
+    const existing = await prisma.building.findUnique({ where: { name: validated.name } });
+    if (existing) return next(new ConflictError('Building name already exists'));
+    const bldg = await prisma.building.create({ data: validated });
+    sendResponse(res, 201, bldg);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listBuildings = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const bldgs = await prisma.building.findMany({
+      where: { deletedAt: null },
+      include: { floors: true }
+    });
+    sendResponse(res, 200, bldgs);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateBuilding = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const validated = buildingUpdateSchema.parse(req.body);
+    const bldg = await prisma.building.findUnique({ where: { id } });
+    if (!bldg || bldg.deletedAt) return next(new NotFoundError('Building not found'));
+    const updated = await prisma.building.update({
+      where: { id },
+      data: validated
+    });
+    sendResponse(res, 200, updated);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteBuilding = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const bldg = await prisma.building.findUnique({ where: { id } });
+    if (!bldg || bldg.deletedAt) return next(new NotFoundError('Building not found'));
+    await prisma.building.update({
+      where: { id },
+      data: { deletedAt: new Date() }
+    });
+    sendResponse(res, 200, { message: 'Building soft deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ==================== FLOORS ====================
+export const createFloor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const validated = floorCreateSchema.parse(req.body);
+    const bldg = await prisma.building.findUnique({ where: { id: validated.buildingId } });
+    if (!bldg || bldg.deletedAt) return next(new NotFoundError('Building not found'));
+    const existing = await prisma.floor.findUnique({
+      where: {
+        buildingId_name: { buildingId: validated.buildingId, name: validated.name }
+      }
+    });
+    if (existing) return next(new ConflictError('Floor name already exists in this building'));
+    const floor = await prisma.floor.create({ data: validated });
+    sendResponse(res, 201, floor);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listFloors = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const floors = await prisma.floor.findMany({
+      where: { deletedAt: null },
+      include: { building: true }
+    });
+    sendResponse(res, 200, floors);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateFloor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const validated = floorUpdateSchema.parse(req.body);
+    const floor = await prisma.floor.findUnique({ where: { id } });
+    if (!floor || floor.deletedAt) return next(new NotFoundError('Floor not found'));
+    const updated = await prisma.floor.update({
+      where: { id },
+      data: validated
+    });
+    sendResponse(res, 200, updated);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteFloor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const floor = await prisma.floor.findUnique({ where: { id } });
+    if (!floor || floor.deletedAt) return next(new NotFoundError('Floor not found'));
+    await prisma.floor.update({
+      where: { id },
+      data: { deletedAt: new Date() }
+    });
+    sendResponse(res, 200, { message: 'Floor soft deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ==================== VENDORS ====================
+export const createVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const validated = vendorCreateSchema.parse(req.body);
+    const existing = await prisma.vendor.findUnique({ where: { name: validated.name } });
+    if (existing) return next(new ConflictError('Vendor name already exists'));
+    const vendor = await prisma.vendor.create({ data: validated });
+    sendResponse(res, 201, vendor);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listVendors = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const vendors = await prisma.vendor.findMany({
+      where: { deletedAt: null }
+    });
+    sendResponse(res, 200, vendors);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const validated = vendorUpdateSchema.parse(req.body);
+    const vendor = await prisma.vendor.findUnique({ where: { id } });
+    if (!vendor || vendor.deletedAt) return next(new NotFoundError('Vendor not found'));
+    const updated = await prisma.vendor.update({
+      where: { id },
+      data: validated
+    });
+    sendResponse(res, 200, updated);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const vendor = await prisma.vendor.findUnique({ where: { id } });
+    if (!vendor || vendor.deletedAt) return next(new NotFoundError('Vendor not found'));
+    await prisma.vendor.update({
+      where: { id },
+      data: { deletedAt: new Date() }
+    });
+    sendResponse(res, 200, { message: 'Vendor soft deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ==================== SYSTEM SETTINGS ====================
+export const getSystemSettings = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const settings = await prisma.systemSetting.findMany();
+    sendResponse(res, 200, settings);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateSystemSetting = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const validated = systemSettingUpdateSchema.parse(req.body);
+    const setting = await prisma.systemSetting.upsert({
+      where: { key: validated.key },
+      update: { value: validated.value },
+      create: { key: validated.key, value: validated.value }
+    });
+    sendResponse(res, 200, setting);
   } catch (err) {
     next(err);
   }

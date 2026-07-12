@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, LogIn, AlertCircle } from 'lucide-react';
@@ -11,7 +11,16 @@ const Login: React.FC = () => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   
+  useEffect(() => {
+    const savedEmail = localStorage.getItem('remembered_email');
+    if (savedEmail) {
+      setEmail(savedEmail);
+      setRememberMe(true);
+    }
+  }, []);
+
   // Signup extra fields
   const [fullName, setFullName] = useState('');
   const [employeeCode, setEmployeeCode] = useState('');
@@ -43,6 +52,11 @@ const Login: React.FC = () => {
 
     try {
       if (isLogin) {
+        if (rememberMe) {
+          localStorage.setItem('remembered_email', email);
+        } else {
+          localStorage.removeItem('remembered_email');
+        }
         await login(email, password);
       } else {
         await signup({
@@ -170,6 +184,21 @@ const Login: React.FC = () => {
                 placeholder="••••••••"
               />
             </div>
+
+            {isLogin && (
+              <div className="remember-me-container" style={{ display: 'flex', alignItems: 'center', marginBottom: '1.25rem' }}>
+                <input
+                  type="checkbox"
+                  id="rememberMe"
+                  style={{ marginRight: '0.5rem', width: 'auto', cursor: 'pointer' }}
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                />
+                <label htmlFor="rememberMe" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none' }}>
+                  Remember Me
+                </label>
+              </div>
+            )}
 
             <button type="submit" disabled={loading} className="btn btn-primary login-btn">
               {loading ? (

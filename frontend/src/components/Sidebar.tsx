@@ -9,7 +9,8 @@ import {
   CheckSquare,
   BarChart3,
   LogOut,
-  Building2
+  Building2,
+  User
 } from 'lucide-react';
 import './Sidebar.css';
 
@@ -60,6 +61,12 @@ const Sidebar: React.FC = () => {
       path: '/reports',
       icon: <BarChart3 size={20} />,
       permission: 'REPORT_VIEW'
+    },
+    {
+      name: 'Profile',
+      path: '/profile',
+      icon: <User size={20} />,
+      permission: 'DASHBOARD_VIEW'
     }
   ];
 
@@ -77,8 +84,12 @@ const Sidebar: React.FC = () => {
           {user.email.substring(0, 2).toUpperCase()}
         </div>
         <div className="profile-info">
-          <p className="profile-name">{user.email.split('@')[0]}</p>
-          <span className="profile-role">{user.role.replace('_', ' ')}</span>
+          <p className="profile-name">
+            {user.email.split('@')[0].charAt(0).toUpperCase() + user.email.split('@')[0].slice(1)}
+          </p>
+          <span className="profile-role">
+            {user.role.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')}
+          </span>
         </div>
       </div>
 

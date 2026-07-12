@@ -77,6 +77,16 @@ export const createMaintenanceRequest = async (req: Request, res: Response, next
       return mr;
     });
 
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'CREATE',
+        entity: 'MaintenanceRequest',
+        entityId: maintRequest.id
+      }
+    });
+
     sendResponse(res, 201, maintRequest);
   } catch (err) {
     next(err);
@@ -127,7 +137,21 @@ export const getMaintenanceRequestById = async (req: Request, res: Response, nex
         asset: true,
         approvals: true,
         assignments: { include: { technician: true } },
-        history: true
+        history: true,
+        comments: {
+          include: {
+            user: {
+              select: {
+                email: true,
+                employee: { select: { fullName: true } }
+              }
+            }
+          },
+          orderBy: { createdAt: 'asc' }
+        },
+        attachments: {
+          orderBy: { createdAt: 'desc' }
+        }
       }
     });
 
@@ -248,6 +272,27 @@ export const assignTechnician = async (req: Request, res: Response, next: NextFu
       return u;
     });
 
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'UPDATE',
+        entity: 'MaintenanceRequest',
+        entityId: id
+      }
+    });
+
+    await prisma.notification.create({
+      data: {
+        userId: request.raisedByUserId,
+        type: NotificationType.ASSET_ASSIGNED,
+        title: 'Technician Assigned',
+        message: `Technician ${technician.fullName} has been assigned to your maintenance request.`,
+        entityType: 'MaintenanceRequest',
+        entityId: id
+      }
+    });
+
     sendResponse(res, 200, updated);
   } catch (err) {
     next(err);
@@ -301,7 +346,85 @@ export const updateMaintenanceStatus = async (req: Request, res: Response, next:
       return u;
     });
 
+    await prisma.activityLog.create({
+      data: {
+        actorUserId: req.user!.id,
+        role: req.user!.roleName,
+        action: 'UPDATE',
+        entity: 'MaintenanceRequest',
+        entityId: id
+      }
+    });
+
+    await prisma.notification.create({
+      data: {
+        userId: request.raisedByUserId,
+        type: validated.status === MaintenanceStatus.RESOLVED ? NotificationType.MAINTENANCE_COMPLETED : NotificationType.MAINTENANCE_APPROVED,
+        title: `Maintenance Request ${validated.status.toLowerCase()}`,
+        message: `Your maintenance request status has been updated to ${validated.status.toLowerCase()}.`,
+        entityType: 'MaintenanceRequest',
+        entityId: id
+      }
+    });
+
     sendResponse(res, 200, updated);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const addMaintenanceComment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params; // maintenanceRequestId
+    const { comment } = req.body;
+
+    if (!comment || comment.trim() === '') {
+      return next(new BadRequestError('Comment text is required'));
+    }
+
+    const mr = await prisma.maintenanceRequest.findUnique({ where: { id } });
+    if (!mr) return next(new NotFoundError('Maintenance request not found'));
+
+    const comm = await prisma.maintenanceComment.create({
+      data: {
+        maintenanceRequestId: id,
+        userId: req.user!.id,
+        comment
+      },
+      include: {
+        user: {
+          select: { email: true, employee: { select: { fullName: true } } }
+        }
+      }
+    });
+
+    sendResponse(res, 201, comm);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const addMaintenanceAttachment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params; // maintenanceRequestId
+    const { fileName, url } = req.body;
+
+    if (!fileName || !url) {
+      return next(new BadRequestError('File name and URL are required'));
+    }
+
+    const mr = await prisma.maintenanceRequest.findUnique({ where: { id } });
+    if (!mr) return next(new NotFoundError('Maintenance request not found'));
+
+    const attach = await prisma.maintenanceAttachment.create({
+      data: {
+        maintenanceRequestId: id,
+        fileName,
+        url
+      }
+    });
+
+    sendResponse(res, 201, attach);
   } catch (err) {
     next(err);
   }

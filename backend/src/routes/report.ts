@@ -4,6 +4,7 @@ import {
   getCategoryDistribution,
   getDepartmentAllocation,
   getActivityLogs,
+  getMyActivityLogs,
   getMyNotifications,
   markNotificationRead,
   markAllNotificationsRead,
@@ -23,6 +24,7 @@ router.get('/stats', authorize('DASHBOARD_VIEW'), getDashboardStats);
 router.get('/charts/category-distribution', authorize('DASHBOARD_VIEW'), getCategoryDistribution);
 router.get('/charts/department-allocation', authorize('DASHBOARD_VIEW'), getDepartmentAllocation);
 router.get('/activity-logs', authorize('REPORT_VIEW'), getActivityLogs);
+router.get('/my-activity-logs', getMyActivityLogs);
 
 // ==================== NOTIFICATIONS ====================
 router.get('/notifications', getMyNotifications);

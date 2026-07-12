@@ -40,6 +40,9 @@ const Bookings: React.FC = () => {
   const [resources, setResources] = useState<Resource[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [activeTab, setActiveTab] = useState<'ROOM' | 'VEHICLE' | 'EQUIPMENT'>('ROOM');
+  const [calendarView, setCalendarView] = useState<'MONTH' | 'WEEK' | 'DAY'>('MONTH');
+  const [currentDate, setCurrentDate] = useState<Date>(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -53,6 +56,21 @@ const Bookings: React.FC = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const getBookingErrorMessage = (err: any): string => {
+    const backendMessage = err.response?.data?.error?.message || err.response?.data?.message;
+    const backendFields = err.response?.data?.error?.fields;
+
+    if (backendFields && typeof backendFields === 'object') {
+      const fieldMessages = Object.entries(backendFields)
+        .map(([field, message]) => `${field}: ${message}`)
+        .join('\n');
+
+      return backendMessage ? `${backendMessage}\n${fieldMessages}` : fieldMessages;
+    }
+
+    return backendMessage || 'Failed to create booking. Please resolve conflicts.';
+  };
 
   const fetchData = async () => {
     try {
@@ -77,6 +95,34 @@ const Bookings: React.FC = () => {
     setSuccess('');
     setLoading(true);
 
+    const startDate = new Date(formData.startTime);
+    const endDate = new Date(formData.endTime);
+
+    if (!formData.resourceId || !formData.startTime || !formData.endTime || !formData.purpose.trim()) {
+      setError('Please fill in the resource, start time, end time, and purpose.');
+      setLoading(false);
+      return;
+    }
+
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      setError('Please enter valid start and end times.');
+      setLoading(false);
+      return;
+    }
+
+    if (endDate <= startDate) {
+      setError('End time must be after start time.');
+      setLoading(false);
+      return;
+    }
+
+    const durationHours = (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60);
+    if (durationHours > 8) {
+      setError('Booking duration cannot exceed 8 hours.');
+      setLoading(false);
+      return;
+    }
+
     const payload = {
       ...formData,
       startTime: new Date(formData.startTime).toISOString(),
@@ -93,7 +139,7 @@ const Bookings: React.FC = () => {
       }, 1500);
       fetchData();
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to create booking. Please resolve conflicts.');
+      setError(getBookingErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -110,6 +156,48 @@ const Bookings: React.FC = () => {
   };
 
   const filteredResources = resources.filter(r => r.type === activeTab && r.isActive);
+
+  const handlePrevDate = () => {
+    setCurrentDate(prev => {
+      const newD = new Date(prev);
+      if (calendarView === 'MONTH') {
+        newD.setMonth(newD.getMonth() - 1);
+      } else if (calendarView === 'WEEK') {
+        newD.setDate(newD.getDate() - 7);
+      } else {
+        newD.setDate(newD.getDate() - 1);
+      }
+      return newD;
+    });
+  };
+
+  const handleNextDate = () => {
+    setCurrentDate(prev => {
+      const newD = new Date(prev);
+      if (calendarView === 'MONTH') {
+        newD.setMonth(newD.getMonth() + 1);
+      } else if (calendarView === 'WEEK') {
+        newD.setDate(newD.getDate() + 7);
+      } else {
+        newD.setDate(newD.getDate() + 1);
+      }
+      return newD;
+    });
+  };
+
+  const getBookingsOnDate = (date: Date) => {
+    return bookings.filter((b: Booking) => {
+      if (b.status === 'CANCELLED') return false;
+      const bStart = new Date(b.startTime);
+      const bEnd = new Date(b.endTime);
+      
+      const compDate = new Date(date);
+      const dStart = new Date(compDate.getFullYear(), compDate.getMonth(), compDate.getDate(), 0, 0, 0);
+      const dEnd = new Date(compDate.getFullYear(), compDate.getMonth(), compDate.getDate(), 23, 59, 59);
+      
+      return (bStart <= dEnd && bEnd >= dStart);
+    });
+  };
 
   return (
     <div className="main-content">
@@ -145,64 +233,291 @@ const Bookings: React.FC = () => {
         )}
       </div>
 
-      <div className="bookings-layout">
-        {/* Resource Catalog Grid */}
-        <div className="resource-catalog">
-          <h2>Available {activeTab.replace('_', ' ')}s</h2>
-          <div className="resource-grid">
-            {filteredResources.length === 0 ? (
-              <div className="empty-catalog glass-panel">No shared resources found.</div>
-            ) : (
-              filteredResources.map(r => (
-                <div key={r.id} className="glass-panel resource-card">
-                  <div className="resource-card-body">
-                    <h3>{r.name}</h3>
-                    {r.location && <p><MapPin size={12} /> {r.location.name}</p>}
-                    {r.capacity && <p><Users size={12} /> Seats {r.capacity}</p>}
+      <div className="bookings-layout" style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: '2rem' }}>
+        {/* Left Side: Resource Catalog & My Active Reservations */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+          <div className="resource-catalog">
+            <h3 style={{ margin: '0 0 1rem 0' }}>Available Resources</h3>
+            <div className="resource-grid" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {filteredResources.length === 0 ? (
+                <div className="empty-catalog glass-panel">No shared resources found.</div>
+              ) : (
+                filteredResources.map(r => (
+                  <div key={r.id} className="glass-panel resource-card" style={{ padding: '1rem' }}>
+                    <div className="resource-card-body">
+                      <h4 style={{ margin: 0 }}>{r.name}</h4>
+                      {r.location && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0' }}><MapPin size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} /> {r.location.name}</p>}
+                      {r.capacity && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0' }}><Users size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} /> Seats {r.capacity}</p>}
+                    </div>
                   </div>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="bookings-list-section">
+            <h3 style={{ margin: '0 0 1rem 0' }}>My Reservations</h3>
+            <div className="bookings-timeline" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {bookings.filter((b: Booking) => b.employee.fullName === user?.fullName || user?.role === 'ADMIN').length === 0 ? (
+                <div className="empty-timeline glass-panel" style={{ padding: '1rem', fontSize: '0.85rem' }}>No reservations at this time.</div>
+              ) : (
+                bookings
+                  .filter((b: Booking) => b.employee.fullName === user?.fullName || user?.role === 'ADMIN')
+                  .slice(0, 5)
+                  .map(b => (
+                    <div key={b.id} className={`glass-panel booking-list-card ${b.status === 'CANCELLED' ? 'cancelled' : ''}`} style={{ padding: '1rem' }}>
+                      <div className="booking-list-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                        <span className="booking-resource-badge" style={{ fontSize: '0.75rem', fontWeight: 'bold' }}>{b.resource.name}</span>
+                        <span className={`badge badge-${
+                          b.status === 'CONFIRMED' ? 'success' : b.status === 'PENDING_APPROVAL' ? 'warning' : 'danger'
+                        }`} style={{ fontSize: '0.7rem' }}>
+                          {b.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <div className="booking-list-body">
+                        <h4 style={{ margin: '0.25rem 0', fontSize: '0.9rem' }}>{b.purpose}</h4>
+                        <p className="booking-time-item" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0' }}>
+                          <Clock size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />
+                          {new Date(b.startTime).toLocaleDateString()} {new Date(b.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                      </div>
+                      {b.status === 'CONFIRMED' && (
+                        <div className="booking-list-footer" style={{ marginTop: '0.5rem' }}>
+                          <button className="btn btn-secondary btn-sm cancel-btn" style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }} onClick={() => handleCancel(b.id)}>
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Current Active Bookings List */}
-        <div className="bookings-list-section">
-          <h2>Active Reservations</h2>
-          <div className="bookings-timeline">
-            {bookings.length === 0 ? (
-              <div className="empty-timeline glass-panel">No active reservations at this time.</div>
-            ) : (
-              bookings.map(b => (
-                <div key={b.id} className={`glass-panel booking-list-card ${b.status === 'CANCELLED' ? 'cancelled' : ''}`}>
-                  <div className="booking-list-header">
-                    <span className="booking-resource-badge">{b.resource.name}</span>
-                    <span className={`badge badge-${
-                      b.status === 'CONFIRMED' ? 'success' : 'danger'
-                    }`}>
-                      {b.status}
-                    </span>
-                  </div>
+        {/* Right Side: Interactive Calendar Control Center */}
+        <div className="glass-panel" style={{ padding: '2rem', height: 'fit-content' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+            {/* Nav controls */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <button className="btn btn-secondary btn-sm" onClick={handlePrevDate}>&larr; Prev</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => setCurrentDate(new Date())}>Today</button>
+              <button className="btn btn-secondary btn-sm" onClick={handleNextDate}>Next &rarr;</button>
+              <h3 style={{ margin: 0 }}>
+                {calendarView === 'MONTH' && currentDate.toLocaleDateString([], { month: 'long', year: 'numeric' })}
+                {calendarView === 'WEEK' && `Week of ${new Date(currentDate.setDate(currentDate.getDate() - currentDate.getDay())).toLocaleDateString()}`}
+                {calendarView === 'DAY' && currentDate.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
+              </h3>
+            </div>
 
-                  <div className="booking-list-body">
-                    <h4>{b.purpose}</h4>
-                    <p className="booking-time-item">
-                      <Clock size={12} /> {new Date(b.startTime).toLocaleString()} - {new Date(b.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                    <p className="booking-reserved-by">Reserved by: {b.employee.fullName}</p>
-                  </div>
+            {/* View selectors */}
+            <div style={{ display: 'flex', gap: '0.25rem', background: 'rgba(255,255,255,0.05)', padding: '0.25rem', borderRadius: '6px' }}>
+              <button
+                className={`btn btn-sm ${calendarView === 'MONTH' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem', border: 'none' }}
+                onClick={() => setCalendarView('MONTH')}
+              >
+                Month
+              </button>
+              <button
+                className={`btn btn-sm ${calendarView === 'WEEK' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem', border: 'none' }}
+                onClick={() => setCalendarView('WEEK')}
+              >
+                Week
+              </button>
+              <button
+                className={`btn btn-sm ${calendarView === 'DAY' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem', border: 'none' }}
+                onClick={() => setCalendarView('DAY')}
+              >
+                Day
+              </button>
+            </div>
+          </div>
 
-                  {b.status === 'CONFIRMED' && (
-                    <div className="booking-list-footer">
-                      <button className="btn btn-secondary btn-sm cancel-btn" onClick={() => handleCancel(b.id)}>
-                        Cancel Booking
-                      </button>
+          {/* Month Calendar Grid */}
+          {calendarView === 'MONTH' && (() => {
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            const firstDay = new Date(year, month, 1);
+            const startDayIndex = firstDay.getDay();
+            const totalDays = new Date(year, month + 1, 0).getDate();
+
+            const cells: any[] = [];
+            // empty offset cells
+            for (let i = 0; i < startDayIndex; i++) {
+              cells.push(<div key={`empty-${i}`} style={{ height: '80px', opacity: 0.1, border: '1px solid rgba(255,255,255,0.04)' }}></div>);
+            }
+
+            // day cells
+            for (let dayNum = 1; dayNum <= totalDays; dayNum++) {
+              const cellDate = new Date(year, month, dayNum);
+              const isToday = new Date().toDateString() === cellDate.toDateString();
+              const isSelected = selectedDate.toDateString() === cellDate.toDateString();
+              const dateBookings = getBookingsOnDate(cellDate);
+
+              cells.push(
+                <div
+                  key={`day-${dayNum}`}
+                  onClick={() => setSelectedDate(cellDate)}
+                  style={{
+                    height: '80px',
+                    padding: '0.5rem',
+                    border: '1px solid rgba(255,255,255,0.04)',
+                    background: isSelected ? 'rgba(99,102,241,0.15)' : 'none',
+                    cursor: 'pointer',
+                    position: 'relative',
+                    transition: 'all 0.2s'
+                  }}
+                  className="calendar-day-cell"
+                >
+                  <span style={{
+                    fontSize: '0.8rem',
+                    fontWeight: isToday ? 'bold' : 'normal',
+                    color: isToday ? 'var(--accent-primary)' : 'var(--text-primary)',
+                    background: isToday ? 'rgba(99,102,241,0.2)' : 'none',
+                    padding: isToday ? '0.1rem 0.3rem' : '0',
+                    borderRadius: '4px'
+                  }}>
+                    {dayNum}
+                  </span>
+                  
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', marginTop: '0.35rem' }}>
+                    {dateBookings.slice(0, 2).map((b: Booking) => (
+                      <div
+                        key={b.id}
+                        style={{
+                          fontSize: '0.65rem',
+                          background: 'rgba(255,255,255,0.06)',
+                          padding: '0.1rem 0.25rem',
+                          borderRadius: '2px',
+                          textOverflow: 'ellipsis',
+                          overflow: 'hidden',
+                          whiteSpace: 'nowrap',
+                          color: b.status === 'PENDING_APPROVAL' ? 'var(--accent-secondary)' : 'var(--text-primary)'
+                        }}
+                      >
+                        {b.resource.name}
+                      </div>
+                    ))}
+                    {dateBookings.length > 2 && (
+                      <span style={{ fontSize: '0.6rem', color: 'var(--text-muted)' }}>+{dateBookings.length - 2} more</span>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', fontWeight: 'bold', fontSize: '0.8rem', marginBottom: '0.5rem', color: 'var(--text-muted)' }}>
+                  <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', overflow: 'hidden' }}>
+                  {cells}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Week Calendar List */}
+          {calendarView === 'WEEK' && (() => {
+            const startOfWeek = new Date(currentDate);
+            startOfWeek.setDate(currentDate.getDate() - currentDate.getDay());
+            
+            const days: any[] = [];
+            for (let i = 0; i < 7; i++) {
+              const dayDate = new Date(startOfWeek);
+              dayDate.setDate(startOfWeek.getDate() + i);
+              const dateBookings = getBookingsOnDate(dayDate);
+
+              days.push(
+                <div key={`wk-${i}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', padding: '1rem 0' }}>
+                  <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                    {dayDate.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}
+                  </h4>
+                  {dateBookings.length === 0 ? (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>No reservations scheduled.</span>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      {dateBookings.map((b: Booking) => (
+                        <div key={b.id} style={{ background: 'rgba(255,255,255,0.04)', padding: '0.5rem', borderRadius: '4px', fontSize: '0.8rem', minWidth: '150px' }}>
+                          <strong>{b.resource.name}</strong>
+                          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                            {new Date(b.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(b.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                          <div style={{ fontSize: '0.75rem' }}>{b.purpose}</div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              );
+            }
+            return <div>{days}</div>;
+          })()}
+
+          {/* Day Calendar List */}
+          {calendarView === 'DAY' && (() => {
+            const dateBookings = getBookingsOnDate(currentDate);
+            return (
+              <div>
+                {dateBookings.length === 0 ? (
+                  <p style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>No reservations scheduled for this day.</p>
+                ) : (
+                  <div className="flex-column" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    {dateBookings.map((b: Booking) => (
+                      <div key={b.id} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', padding: '1rem', borderRadius: '6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <strong style={{ fontSize: '1rem' }}>{b.resource.name}</strong>
+                          <p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                            {new Date(b.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(b.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </p>
+                          <p style={{ margin: 0, fontSize: '0.85rem' }}>Purpose: {b.purpose}</p>
+                          <span className="subtext">Reserved by {b.employee.fullName}</span>
+                        </div>
+                        <span className={`badge badge-${
+                          b.status === 'CONFIRMED' ? 'success' : b.status === 'PENDING_APPROVAL' ? 'warning' : 'danger'
+                        }`}>
+                          {b.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Selected Date Summary (only shows for Month view) */}
+          {calendarView === 'MONTH' && (
+            <div style={{ marginTop: '2rem', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '1.5rem' }}>
+              <h4 style={{ margin: '0 0 1rem 0' }}>Reservations on {selectedDate.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}:</h4>
+              {getBookingsOnDate(selectedDate).length === 0 ? (
+                <p style={{ fontStyle: 'italic', color: 'var(--text-muted)', fontSize: '0.85rem', margin: 0 }}>No reservations booked on this date.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  {getBookingsOnDate(selectedDate).map((b: Booking) => (
+                    <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.03)', padding: '0.75rem 1rem', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.04)' }}>
+                      <div>
+                        <strong>{b.resource.name}</strong> ({b.purpose})
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                          {new Date(b.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(b.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <span style={{ marginLeft: '1rem' }}>By: {b.employee.fullName}</span>
+                        </div>
+                      </div>
+                      <span className={`badge badge-${
+                        b.status === 'CONFIRMED' ? 'success' : b.status === 'PENDING_APPROVAL' ? 'warning' : 'danger'
+                      }`}>
+                        {b.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -219,7 +534,7 @@ const Bookings: React.FC = () => {
               {error && (
                 <div className="error-banner">
                   <AlertCircle size={18} />
-                  <span>{error}</span>
+                  <span style={{ whiteSpace: 'pre-line' }}>{error}</span>
                 </div>
               )}
 

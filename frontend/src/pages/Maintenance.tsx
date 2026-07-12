@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   XCircle,
   Plus,
+  AlertCircle,
   X,
   Filter
 } from 'lucide-react';
@@ -49,6 +50,7 @@ const Maintenance: React.FC = () => {
   // Modals
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<MaintenanceRequest | null>(null);
+  const [activeTicket, setActiveTicket] = useState<any | null>(null);
 
   // Forms
   const [newRequest, setNewRequest] = useState({
@@ -60,6 +62,9 @@ const Maintenance: React.FC = () => {
 
   const [assignTechId, setAssignTechId] = useState('');
   const [updateStatus, setUpdateStatus] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [attachName, setAttachName] = useState('');
+  const [attachUrl, setAttachUrl] = useState('');
 
   const [assets, setAssets] = useState<{ id: string; name: string; tag: string }[]>([]);
   const [error, setError] = useState('');
@@ -147,6 +152,48 @@ const Maintenance: React.FC = () => {
     }
   };
 
+  const openTicketDetails = async (request: MaintenanceRequest) => {
+    setSelectedRequest(request);
+    setActiveTicket(null);
+    try {
+      const res = await api.get(`/maintenance/${request.id}`);
+      setActiveTicket(res.data.data);
+    } catch (err) {
+      console.error('Failed to load ticket details', err);
+    }
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentText.trim() || !activeTicket) return;
+    try {
+      const res = await api.post(`/maintenance/${activeTicket.id}/comments`, { comment: commentText });
+      setActiveTicket((prev: any) => ({
+        ...prev,
+        comments: [...(prev.comments || []), res.data.data]
+      }));
+      setCommentText('');
+    } catch (err) {
+      alert('Failed to add comment');
+    }
+  };
+
+  const handleAddAttachment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!attachName.trim() || !attachUrl.trim() || !activeTicket) return;
+    try {
+      const res = await api.post(`/maintenance/${activeTicket.id}/attachments`, { fileName: attachName, url: attachUrl });
+      setActiveTicket((prev: any) => ({
+        ...prev,
+        attachments: [...(prev.attachments || []), res.data.data]
+      }));
+      setAttachName('');
+      setAttachUrl('');
+    } catch (err) {
+      alert('Failed to add attachment');
+    }
+  };
+
   return (
     <div className="main-content">
       <Header title="Maintenance Kanban" />
@@ -177,7 +224,7 @@ const Maintenance: React.FC = () => {
                   <div
                     key={req.id}
                     className="kanban-card glass-panel animate-fade-in"
-                    onClick={() => setSelectedRequest(req)}
+                    onClick={() => openTicketDetails(req)}
                   >
                     <div className="card-top">
                       <span className="asset-tag">{req.asset.tag}</span>
@@ -299,6 +346,97 @@ const Maintenance: React.FC = () => {
                   )}
                 </div>
               )}
+              {/* Threaded Notes Board (Comments) & Attachments Thread */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: '2rem', marginTop: '2rem', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '1.5rem' }}>
+                {/* Left Column: Comments */}
+                <div>
+                  <h4 style={{ margin: '0 0 1rem 0' }}>Comments & Threaded Notes</h4>
+                  {!activeTicket ? (
+                    <p style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>Loading thread...</p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '300px', overflowY: 'auto', marginBottom: '1.5rem', paddingRight: '0.5rem' }}>
+                      {activeTicket.comments?.length === 0 ? (
+                        <p style={{ fontStyle: 'italic', color: 'var(--text-muted)', fontSize: '0.85rem' }}>No comments posted yet.</p>
+                      ) : (
+                        activeTicket.comments.map((comm: any) => (
+                          <div key={comm.id} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)', padding: '0.75rem', borderRadius: '6px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              <strong>{comm.user.employee?.fullName || comm.user.email}</strong>
+                              <span>{new Date(comm.createdAt).toLocaleString()}</span>
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{comm.comment}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {activeTicket && (
+                    <form onSubmit={handleAddComment} style={{ display: 'flex', gap: '0.5rem' }}>
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        style={{ margin: 0 }}
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        placeholder="Add a note or comment to this ticket..."
+                      />
+                      <button type="submit" className="btn btn-primary" style={{ flexShrink: 0 }}>Send</button>
+                    </form>
+                  )}
+                </div>
+
+                {/* Right Column: Attachments */}
+                <div>
+                  <h4 style={{ margin: '0 0 1rem 0' }}>File Attachments</h4>
+                  {!activeTicket ? (
+                    <p style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>Loading attachments...</p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxHeight: '200px', overflowY: 'auto', marginBottom: '1.5rem', paddingRight: '0.5rem' }}>
+                      {activeTicket.attachments?.length === 0 ? (
+                        <p style={{ fontStyle: 'italic', color: 'var(--text-muted)', fontSize: '0.85rem' }}>No files attached.</p>
+                      ) : (
+                        activeTicket.attachments.map((attach: any) => (
+                          <div key={attach.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '0.5rem 0.75rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.04)', fontSize: '0.85rem' }}>
+                            <a href={attach.url} target="_blank" rel="noreferrer" className="text-gradient" style={{ textDecoration: 'underline', wordBreak: 'break-all' }}>
+                              {attach.fileName}
+                            </a>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              {new Date(attach.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {activeTicket && (
+                    <form onSubmit={handleAddAttachment} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', background: 'rgba(255,255,255,0.02)', padding: '1rem', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.04)' }}>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 'bold' }}>Attach File Link</span>
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        style={{ margin: 0, padding: '0.35rem 0.5rem', fontSize: '0.8rem' }}
+                        value={attachName}
+                        onChange={(e) => setAttachName(e.target.value)}
+                        placeholder="File Name (e.g. photo.jpg)"
+                      />
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        style={{ margin: 0, padding: '0.35rem 0.5rem', fontSize: '0.8rem' }}
+                        value={attachUrl}
+                        onChange={(e) => setAttachUrl(e.target.value)}
+                        placeholder="File URL (e.g. http://...)"
+                      />
+                      <button type="submit" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-end', padding: '0.25rem 0.75rem', fontSize: '0.8rem' }}>Attach</button>
+                    </form>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>

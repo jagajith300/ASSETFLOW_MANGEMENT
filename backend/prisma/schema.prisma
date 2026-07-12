@@ -64,6 +64,7 @@ enum BookingStatus {
   CONFIRMED
   CANCELLED
   COMPLETED
+  PENDING_APPROVAL
 }
 
 enum AuditCycleStatus {
@@ -111,6 +112,8 @@ model User {
   activityLogs      ActivityLog[]
   notifications     Notification[]
   notificationPrefs NotificationPreference[]
+  lastLoginAt       DateTime?
+  maintenanceComments MaintenanceComment[]
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
   deletedAt         DateTime?
@@ -256,14 +259,21 @@ model CategoryCustomField {
 }
 
 model Location {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  address   String?
-  assets    Asset[]
-  resources Resource[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  deletedAt DateTime?
+  id         String     @id @default(uuid())
+  name       String     @unique
+  address    String?
+  buildingId String?
+  building   Building?  @relation(fields: [buildingId], references: [id])
+  floorId    String?
+  floor      Floor?     @relation(fields: [floorId], references: [id])
+  assets     Asset[]
+  resources  Resource[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  deletedAt  DateTime?
+
+  @@index([buildingId])
+  @@index([floorId])
 }
 
 model Asset {
@@ -291,6 +301,8 @@ model Asset {
   maintenanceRequests MaintenanceRequest[]
   auditResults    AuditResult[]
   discrepancyReports DiscrepancyReport[]
+  vendorId        String?
+  vendor          Vendor?       @relation(fields: [vendorId], references: [id])
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime?
@@ -300,6 +312,7 @@ model Asset {
   @@index([locationId])
   @@index([status])
   @@index([status, departmentId])
+  @@index([vendorId])
 }
 
 model AssetPhoto {
@@ -450,6 +463,8 @@ model MaintenanceRequest {
   approvals       MaintenanceApproval[]
   assignments     MaintenanceAssignment[]
   history         MaintenanceHistory[]
+  comments        MaintenanceComment[]
+  attachments     MaintenanceAttachment[]
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
 
@@ -506,7 +521,12 @@ model Resource {
   location    Location?  @relation(fields: [locationId], references: [id])
   capacity    Int?
   isActive    Boolean    @default(true)
+  requiresApproval Boolean @default(false)
+  workingHoursStart String  @default("09:00")
+  workingHoursEnd   String  @default("18:00")
   bookings    Booking[]
+  blackouts   ResourceBlackout[]
+  maintenanceWindows ResourceMaintenanceWindow[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   deletedAt   DateTime?
@@ -662,4 +682,87 @@ model SystemSetting {
   key   String @unique
   value Json
   updatedAt DateTime @updatedAt
+}
+
+model Vendor {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  contactInfo String?
+  assets      Asset[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+}
+
+model Building {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  address   String?
+  floors    Floor[]
+  locations Location[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+}
+
+model Floor {
+  id         String     @id @default(uuid())
+  name       String
+  buildingId String
+  building   Building   @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  locations  Location[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  deletedAt  DateTime?
+
+  @@unique([buildingId, name])
+  @@index([buildingId])
+}
+
+model ResourceBlackout {
+  id         String   @id @default(uuid())
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  startTime  DateTime
+  endTime    DateTime
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  @@index([resourceId])
+}
+
+model ResourceMaintenanceWindow {
+  id         String   @id @default(uuid())
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  startTime  DateTime
+  endTime    DateTime
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@index([resourceId])
+}
+
+model MaintenanceComment {
+  id                   String             @id @default(uuid())
+  maintenanceRequestId String
+  maintenanceRequest   MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id], onDelete: Cascade)
+  userId               String
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment              String
+  createdAt            DateTime           @default(now())
+
+  @@index([maintenanceRequestId])
+  @@index([userId])
+}
+
+model MaintenanceAttachment {
+  id                   String             @id @default(uuid())
+  maintenanceRequestId String
+  maintenanceRequest   MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id], onDelete: Cascade)
+  fileName             String
+  url                  String
+  createdAt            DateTime           @default(now())
+
+  @@index([maintenanceRequestId])
 }

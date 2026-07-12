@@ -11,8 +11,13 @@ import apiRouter from './routes';
 const app = express();
 
 // Enable CORS
+const allowedOrigins = [env.CORS_ORIGIN, 'http://127.0.0.1:5173'];
+
 app.use(cors({
-  origin: env.CORS_ORIGIN,
+  // Browsers treat localhost and 127.0.0.1 as different origins.
+  origin: (origin, callback) => {
+    callback(null, !origin || allowedOrigins.includes(origin));
+  },
   credentials: true
 }));
 
